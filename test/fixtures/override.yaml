@@ -1,0 +1,6 @@
+version: "0.5"
+processes:
+  worker:
+    command: "echo overridden"
+  extra:
+    command: "echo extra"

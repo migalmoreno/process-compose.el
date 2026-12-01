@@ -1,0 +1,13 @@
+version: "0.5"
+processes:
+  api:
+    command: "sleep 1000"
+    namespace: backend
+  worker:
+    command: "echo work"
+    disabled: true
+  db:
+    command: "sleep 1000"
+    depends_on:
+      worker:
+        condition: process_started
