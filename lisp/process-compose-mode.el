@@ -188,20 +188,24 @@ that purpose."
       (unless (equal fmt tabulated-list-format)
         (setq tabulated-list-format fmt)
         (tabulated-list-init-header)))
-    (setq tabulated-list-entries
-          (condition-case err
-              (if live
-                  (mapcar #'process-compose--live-entry
-                          (process-compose-api-processes))
-                (mapcar #'process-compose--offline-entry
-                        (process-compose-config-processes
-                         (plist-get process-compose--project :source)
-                         (plist-get process-compose--project :dir))))
-            (process-compose-api-error
-             (message "process-compose: %s" (error-message-string err))
-             nil))))
-  (tabulated-list-print t)
-  (process-compose--update-header-line))
+    (let ((failed nil))
+      (setq tabulated-list-entries
+            (condition-case err
+                (if live
+                    (mapcar #'process-compose--live-entry
+                            (process-compose-api-processes))
+                  (mapcar #'process-compose--offline-entry
+                          (process-compose-config-processes
+                           (plist-get process-compose--project :source)
+                           (plist-get process-compose--project :dir))))
+              (process-compose-api-error
+               (setq failed t)
+               (message "process-compose: %s" (error-message-string err))
+               nil)))
+      (tabulated-list-print t)
+      ;; Clear a leftover "resolving …" progress message on success.
+      (unless failed (message nil)))
+    (process-compose--update-header-line)))
 
 (defun process-compose--update-header-line ()
   "Show the source/project name in the header line."

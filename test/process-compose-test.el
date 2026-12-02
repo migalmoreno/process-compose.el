@@ -130,7 +130,7 @@
 (ert-deftest process-compose-test-launch-flake-default ()
   "A single `:flake' launches over its resolved settings file."
   (cl-letf (((symbol-function 'process-compose-config--flake-settings-file)
-             (lambda (name) (format "/nix/%s.yaml" name))))
+             (lambda (name &optional _dir) (format "/nix/%s.yaml" name))))
     (should (equal (process-compose-launch-command
                     (list :flake "myapp" :port 8080))
                    '("process-compose" "up" "-t=false"
@@ -153,8 +153,7 @@ owns launching (and any host/dir logic)."
                    '("nix" "run" "." "--" "a" "b")))
     ;; Offline config still resolves the flake groups (stubbed).
     (cl-letf (((symbol-function 'process-compose-config--flake-settings-files)
-               (lambda (names) (mapcar (lambda (n) (format "/nix/%s.yaml" n))
-                                       names))))
+               (lambda (names &optional _dir) (mapcar (lambda (n) (format "/nix/%s.yaml" n)) names))))
       (should (equal (process-compose-config--files-for-source source nil)
                      '("/nix/a.yaml" "/nix/b.yaml"))))))
 
@@ -168,8 +167,7 @@ owns launching (and any host/dir logic)."
 (ert-deftest process-compose-test-launch-flake-groups ()
   "A `:flake-groups' source launches one server over all settings files."
   (cl-letf (((symbol-function 'process-compose-config--flake-settings-files)
-             (lambda (names) (mapcar (lambda (n) (format "/nix/%s.yaml" n))
-                                     names))))
+             (lambda (names &optional _dir) (mapcar (lambda (n) (format "/nix/%s.yaml" n)) names))))
     (should (equal (process-compose-launch-command
                     (list :flake-groups '("a" "b") :port 9205))
                    '("process-compose" "up" "-t=false"
@@ -179,18 +177,17 @@ owns launching (and any host/dir logic)."
 (ert-deftest process-compose-test-flake-prehooks ()
   "Prehooks are resolved per group from the flake source."
   (cl-letf (((symbol-function 'process-compose-config--flake-prehook)
-             (lambda (name) (format "setup %s" name))))
-    (should (equal (process-compose-config-flake-prehooks
-                    (list :flake-groups '("a" "b")))
+             (lambda (name &optional _dir) (format "setup %s" name))))
+    (should (equal (process-compose-config-flake-prehooks (list :flake-groups (quote ("a" "b"))) default-directory)
                    '("setup a" "setup b")))
     (should (equal (process-compose-config-flake-prehooks
-                    (list :flake "x"))
+                    (list :flake "x") default-directory)
                    '("setup x")))))
 
 (ert-deftest process-compose-test-merge-via-flake-groups ()
   "Merging resolves all groups' settings files and unions processes."
   (cl-letf (((symbol-function 'process-compose-config--flake-settings-files)
-             (lambda (_names)
+             (lambda (_names &optional _dir)
                (list (process-compose-test--fixture "process-compose.yaml")
                      (process-compose-test--fixture "override.yaml")))))
     (let ((procs (process-compose-config-processes
@@ -201,10 +198,9 @@ owns launching (and any host/dir logic)."
   "`:flake-groups-auto' enumerates groups, then resolves their config."
   (let (seen)
     (cl-letf (((symbol-function 'process-compose-config--flake-groups-auto)
-               (lambda () '("a" "b")))
-              ((symbol-function 'process-compose-config--flake-settings-files)
-               (lambda (names)
-                 (setq seen names)
+               (lambda (&optional _dir) '("a" "b")))
+              ((symbol-function 'process-compose-config--flake-settings-files-tolerant)
+               (lambda (names &optional _dir) (setq seen names)
                  (mapcar (lambda (n) (format "/nix/%s.yaml" n)) names))))
       ;; Offline files come from the enumerated groups.
       (should (equal (process-compose-config--files-for-source
@@ -213,17 +209,17 @@ owns launching (and any host/dir logic)."
       (should (equal seen '("a" "b")))
       ;; Prehooks also resolve from the enumerated groups.
       (cl-letf (((symbol-function 'process-compose-config--flake-prehook)
-                 (lambda (n) (format "hook %s" n))))
+                 (lambda (n &optional _dir) (format "hook %s" n))))
         (should (equal (process-compose-config-flake-prehooks
-                        (list :flake-groups-auto t))
+                        (list :flake-groups-auto t) default-directory)
                        '("hook a" "hook b")))))))
 
 (ert-deftest process-compose-test-launch-flake-groups-auto ()
   "`:flake-groups-auto' launches a single merged server."
   (cl-letf (((symbol-function 'process-compose-config--flake-groups-auto)
-             (lambda () '("a" "b")))
-            ((symbol-function 'process-compose-config--flake-settings-files)
-             (lambda (names) (mapcar (lambda (n) (format "/nix/%s.yaml" n)) names))))
+             (lambda (&optional _dir) '("a" "b")))
+            ((symbol-function 'process-compose-config--flake-settings-files-tolerant)
+             (lambda (names &optional _dir) (mapcar (lambda (n) (format "/nix/%s.yaml" n)) names))))
     (should (equal (process-compose-launch-command
                     (list :flake-groups-auto t :port 9205))
                    '("process-compose" "up" "-t=false"
@@ -236,9 +232,9 @@ The error carries Nix's own stderr message."
              (lambda (_prog _infile _dest _display &rest _args)
                (insert "error: flake output attribute 'process-compose.bogus' does not exist")
                1)))
-    (should-error (process-compose-config--flake-settings-file "bogus")
+    (should-error (process-compose-config--flake-settings-file "bogus" default-directory)
                   :type 'process-compose-api-error)
-    (should-error (process-compose-config--flake-prehook "bogus")
+    (should-error (process-compose-config--flake-prehook "bogus" default-directory)
                   :type 'process-compose-api-error)
     ;; Launch propagates the resolution error rather than launching blindly.
     (should-error (process-compose-launch-command (list :flake-groups '("bogus")))

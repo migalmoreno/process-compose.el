@@ -109,10 +109,11 @@ pre-launch hooks).  Pre-launch hooks are run first, synchronously.
 Returns the process object, or signals an error."
   (require 'process-compose-config)
   (let* ((name (or (plist-get project :name) "process-compose"))
-         (source (append (plist-get project :source)
-                         (list :name name :port (plist-get project :port))))
          (dir (file-name-as-directory (or (plist-get project :dir)
                                           default-directory)))
+         (source (append (plist-get project :source)
+                         (list :name name :port (plist-get project :port)
+                               :dir dir)))
          (env (plist-get project :env))
          (process-environment (append
                                (mapcar (lambda (kv)
@@ -145,7 +146,7 @@ group's `cli.preHook' is resolved via Nix and run.  Output goes to
   (require 'process-compose-config)
   (let ((commands (append (plist-get source :prehook-commands)
                           (when (plist-get source :prehook-from-flake)
-                            (process-compose-config-flake-prehooks source)))))
+                            (process-compose-config-flake-prehooks source dir)))))
     (dolist (cmd commands)
       (let ((out (get-buffer-create "*process-compose-prelaunch*")))
         (with-current-buffer out
