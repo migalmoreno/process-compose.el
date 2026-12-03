@@ -13,7 +13,7 @@
       systems = import inputs.systems;
 
       perSystem =
-        { pkgs, ... }:
+        { pkgs, self', ... }:
         let
           emacs = pkgs.emacs.pkgs.withPackages (epkgs: [
             epkgs.yaml
@@ -45,6 +45,14 @@
               ''
             );
           };
+
+          packages.process-compose = pkgs.emacsPackages.trivialBuild {
+            pname = "process-compose";
+            version = "0.1.0";
+            src = "${self}/lisp";
+            packageRequires = [ pkgs.emacsPackages.yaml ];
+          };
+          packages.default = self'.packages.process-compose;
         };
     };
 }
