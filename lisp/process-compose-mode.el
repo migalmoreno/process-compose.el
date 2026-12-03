@@ -21,7 +21,7 @@
 (require 'process-compose-utils)
 (require 'process-compose-config)
 
-(defcustom process-compose-refresh-interval 2
+(defcustom process-compose-refresh-interval 10
   "Seconds between automatic refreshes of the process list.
 Set to nil or 0 to disable automatic refresh."
   :type '(choice (const :tag "Disabled" nil) number)
