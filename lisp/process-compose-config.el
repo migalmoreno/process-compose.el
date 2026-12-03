@@ -94,15 +94,32 @@ non-zero exit.  Shows a progress message because this may block on Nix."
 
 ;;; Flake resolution
 
+(defvar process-compose-config--cache (make-hash-table :test 'equal)
+  "Session cache of expensive flake resolutions.
+Maps `(group . DIR)' to a settings-file path, and `(groups . DIR)' to
+the enumerated group list.  Store paths for a given flake tree are
+immutable, so caching them across start/stop avoids re-running Nix.")
+
+(defun process-compose-config-clear-cache ()
+  "Forget all cached flake resolutions."
+  (interactive)
+  (clrhash process-compose-config--cache)
+  (when (called-interactively-p 'interactive)
+    (message "process-compose: config cache cleared")))
+
 (defun process-compose-config--flake-settings-file (name dir)
-  "Resolve flake group NAME to a settings-file path, running in DIR."
-  (let ((path (process-compose-config--run-shell
-               process-compose-flake-settings-command name dir)))
-    (unless (and (not (string-empty-p path)) (file-exists-p path))
-      (signal 'process-compose-api-error
-              (list (format "flake config for %s did not produce a file: %S"
-                            name path))))
-    path))
+  "Resolve flake group NAME to a settings-file path, running in DIR.
+Results are cached per (group . DIR) for the session."
+  (let ((key (cons name (file-name-as-directory dir))))
+    (or (gethash key process-compose-config--cache)
+        (let ((path (process-compose-config--run-shell
+                     process-compose-flake-settings-command name dir)))
+          (unless (and (not (string-empty-p path)) (file-exists-p path))
+            (signal 'process-compose-api-error
+                    (list (format "flake config for %s did not produce a file: %S"
+                                  name path))))
+          (puthash key path process-compose-config--cache)
+          path))))
 
 (defun process-compose-config--flake-settings-files (names dir)
   "Resolve each flake group in NAMES to a path, running in DIR.
@@ -133,23 +150,27 @@ enumerates those.  Used by `:flake-groups-auto'."
   :group 'process-compose)
 
 (defun process-compose-config--flake-groups-auto (dir)
-  "Return group names enumerated in DIR via `process-compose-flake-groups-command'."
-  (let* ((default-directory (file-name-as-directory dir))
-         (cmd process-compose-flake-groups-command))
-    (process-compose-config--progress "listing flake groups…")
-    (with-temp-buffer
-      (let ((status (call-process shell-file-name nil t nil
-                                  shell-command-switch cmd)))
-        (unless (and (numberp status) (zerop status))
-          (signal 'process-compose-api-error
-                  (list (format "flake group enumeration failed: %s"
-                                (string-trim (buffer-string)))))))
-      (let ((groups (json-parse-string (string-trim (buffer-string))
-                                       :array-type 'list)))
-        (unless (seq-every-p #'stringp groups)
-          (signal 'process-compose-api-error
-                  (list "flake group enumeration did not yield strings")))
-        groups))))
+  "Return group names enumerated in DIR via `process-compose-flake-groups-command'.
+Results are cached per DIR for the session."
+  (let ((key (cons 'groups (file-name-as-directory dir))))
+    (or (gethash key process-compose-config--cache)
+        (let* ((default-directory (file-name-as-directory dir))
+               (cmd process-compose-flake-groups-command))
+          (process-compose-config--progress "listing flake groups…")
+          (with-temp-buffer
+            (let ((status (call-process shell-file-name nil t nil
+                                        shell-command-switch cmd)))
+              (unless (and (numberp status) (zerop status))
+                (signal 'process-compose-api-error
+                        (list (format "flake group enumeration failed: %s"
+                                      (string-trim (buffer-string)))))))
+            (let ((groups (json-parse-string (string-trim (buffer-string))
+                                             :array-type 'list)))
+              (unless (seq-every-p #'stringp groups)
+                (signal 'process-compose-api-error
+                        (list "flake group enumeration did not yield strings")))
+              (puthash key groups process-compose-config--cache)
+              groups))))))
 
 (defun process-compose-config--groups-of-source (source dir)
   "Return the flake group names named by SOURCE, resolving in DIR.
